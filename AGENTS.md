@@ -1,0 +1,5 @@
+# Cyden
+Build free, accessible tools for owners and their IT providers. Keep maintenance practical for 5–8 hours per week. Prefer Node built-ins, plain browser assets and pure assessment functions. Separate collection from interpretation. Avoid runtime AI, accounts, storage and paid services.
+Work only in this repository. Never inspect credentials or unrelated files. Obtain approval before external network access, elevation, deployment, purchases or changes outside this repository. Use synthetic fixtures and loopback for tests. Never probe unauthorized systems, scan ports, exploit systems or collect business content.
+Disclose passive public SPF and DMARC lookups without requiring ownership confirmation. Require explicit server-side authorization for future intrusive or internal assessments. Validate input server-side. Bound requests, time, rate and response sizes. Keep destinations fixed. Reject redirects. Render untrusted values as text. Avoid logging queries.
+Give each finding evidence, status, meaning, action, timestamp and limits. Preserve uncertainty. Never certify security or compliance. Update documentation and run node --test before handoff.

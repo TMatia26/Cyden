@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cyden | Email domain check</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><nav><a class="logo" href="/"><svg width="34" height="38" viewBox="0 0 34 38" aria-hidden="true"><path fill="#08786f" d="M17 1 33 8v10q0 11-16 19Q1 29 1 18V8Z"/><path fill="none" stroke="white" stroke-width="3.5" d="M24 12a9 9 0 1 0 0 12"/></svg>Cyden</a><a href="#scope">What we check ↓</a></nav></header>
+<main>
+<div class="hero">
+<div><div class="eyebrow">Free email security check</div>
+<h1>Check your domain’s <span>email policies.</span></h1>
+<p>See what your domain tells inboxes to do with suspicious mail. Get two public DNS checks and clear next steps to share with your IT provider.</p></div>
+<form>
+<h2>Check your domain</h2>
+<label for="domain">Business domain</label>
+<input id="domain" name="domain" placeholder="example.com" maxlength="247" required autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="disclosure">
+<p id="disclosure">Cyden sends the domain to Google Public DNS to retrieve publicly available SPF and DMARC records.</p>
+<button>Check email policies <span>→</span></button>
+<small>Cyden saves no results. No inbox access required.</small>
+<div id="message" role="status"></div>
+</form>
+</div>
+<section id="results" tabindex="-1" aria-label="Assessment results"></section>
+<section id="scope">
+<h2>What we check</h2>
+<div class="grid">
+<div><b>01</b><h3>SPF · Authorized senders</h3><p>Does your domain publish a rule for which servers can send mail using its return address?</p></div>
+<div><b>02</b><h3>DMARC · Impersonation policy</h3><p>Does your domain ask inboxes to monitor, quarantine or reject messages that fail authentication alignment?</p></div>
+</div>
+<p class="note">These checks show published instructions only. They cannot confirm how inboxes handle mail or establish security or compliance.</p>
+</section>
+</main>
+</body></html>
