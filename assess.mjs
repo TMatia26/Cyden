@@ -10,6 +10,7 @@ export function normalize(input) {
 }
 
 function spf(record) {
+  if (/^\s/.test(record)) return ['Review syntax', 'Leading whitespace before v=spf1 can prevent receivers from recognizing this SPF record.', 'Ask IT to remove the leading whitespace so the record starts with v=spf1, then check again.']
   if (!/^v=spf1(?: |$)/i.test(record)) return malformed
   const terms = record.split(/ +/).slice(1).filter(Boolean)
   for (const term of terms) {
@@ -46,19 +47,38 @@ function dmarc(record) {
   return ['Policy requested', 'The domain requests ' + p + ' for failing mail.' + (tags.has('pct') ? ' Published pct=' + tags.get('pct') + '. Receiver support may vary.' : ''), 'Check alignment for each sending service and review delivery reports with IT.']
 }
 
+function missing(isSpf, kind) {
+  if (kind === 'NXDOMAIN' && isSpf) {
+    return ['Name not found', 'The resolver reported that the submitted DNS name does not exist.', 'Confirm the spelling and DNS configuration with IT before changing email policies.']
+  }
+  return isSpf
+    ? ['No direct record', 'SPF does not automatically inherit a parent policy.', 'Ask IT whether this exact domain sends mail and publish an SPF record here if needed.']
+    : ['No direct record', 'An organizational-domain DMARC policy may still apply.', 'Ask IT to check the organizational-domain policy before publishing a direct DMARC record.']
+}
+
 export async function check(domain, lookup) {
   return Promise.all(['SPF','DMARC'].map(async type => {
     const isSpf = type === 'SPF'
     const name = isSpf ? domain : '_dmarc.' + domain
     let evidence, result
     try {
-      const records = (await lookup(name)).filter(t => (isSpf ? /^\s*v\s*=\s*spf1(?!\d)/i : /^\s*v\s*=\s*dmarc1(?!\d)/i).test(t))
-      evidence = records.join('\n') || 'No matching TXT record returned.'
-      if (!records.length) result = ['No direct record', 'No matching policy was visible at this name.', 'Ask IT to confirm the intended policy and any parent policy before publishing.']
+      const {kind,records:txt} = await lookup(name)
+      if (!['TXT','NXDOMAIN','NODATA'].includes(kind) || !Array.isArray(txt) ||
+          (kind === 'TXT') !== (txt.length > 0)) throw Error()
+      const records = txt.filter(t => (isSpf ? /^\s*v\s*=\s*spf1(?!\d)/i : /^\s*v\s*=\s*dmarc1(?!\d)/i).test(t))
+      evidence = records.join('\n')
+      if (!records.length) {
+        evidence = {
+          NXDOMAIN:'NXDOMAIN for ' + name + '.',
+          NODATA:'NOERROR/NODATA — no TXT records returned for ' + name + '.',
+          TXT:'TXT records returned, but none matched ' + type + '.'
+        }[kind]
+        result = missing(isSpf,kind)
+      }
       else if (records.length > 1) result = ['Multiple records', 'Conflicting policies may prevent evaluation.', 'Ask IT to consolidate the intended rules into one record.']
       else result = isSpf ? spf(records[0]) : dmarc(records[0])
     } catch (error) {
-      evidence = error.name === 'TimeoutError' ? 'DNS request timed out.' : 'DNS response unavailable or unreadable.'
+      evidence = error?.name === 'TimeoutError' ? 'DNS request timed out.' : 'DNS response unavailable or inconclusive.'
       result = ['Unknown', 'The lookup could not establish a policy.', 'Retry later or ask IT to check DNS resolution.']
     }
     const [status, meaning, action] = result

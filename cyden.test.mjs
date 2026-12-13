@@ -7,7 +7,15 @@ import {parse,lookup} from './dns.mjs'
 import {createServer} from './server.mjs'
 
 const domain = 'example.com'
-const mock = (spf,dmarc) => check(domain, async name => name === domain ? spf : dmarc)
+const authority = [{name:domain+'.',type:6,TTL:300,data:'ns.example.com. hostmaster.example.com. 2026010100 7200 600 1209600 300'}]
+const packet = name => ({Status:0,TC:false,Question:[{name:name+'.',type:16}]})
+const response = (name,fields) => parse(JSON.stringify({...packet(name),...fields}),name)
+function answer(name,records) {
+  return response(name,records.length
+    ? {Answer:records.map(data=>({name:name+'.',type:16,data}))}
+    : {Authority:authority})
+}
+const mock = (spf,dmarc) => check(domain, name => answer(name,name === domain ? spf : dmarc))
 test('domain normalization and rejection',()=>{
   assert.equal(normalize(' ExAmple.COM. '),domain)
   for (const value of [null,{},'localhost','a.local','127.0.0.1','[::1]','a.com:80','https://a.com','a..com','@a.com','-a.com','a.com\n','a'.repeat(64)+'.com','<script>.com'])
@@ -31,24 +39,84 @@ test('unrestricted, monitoring and duplicate records', async ()=>{
   assert.deepEqual(await statuses(['v=spf1 +all'],['v=DMARC1; p=none']),['Potential risk','Monitoring only'])
   assert.deepEqual(await statuses(['v=spf1','v=spf1'],['v=DMARC1; p=oops']),['Multiple records','Review syntax'])
 })
-const packet = {Status:0,TC:false,Question:[{name:domain+'.',type:16}]}
-test('resolver parsing, truncation and errors',()=>{
-  const read = fields => parse(JSON.stringify({...packet,...fields}),domain)
-  assert.deepEqual(read({Answer:[{name:domain,type:16,data:'"v=spf1 " "-all"'}]}),['v=spf1 -all'])
-  assert.deepEqual(read({Status:3}),[])
-  for(const bad of [{TC:true},{Status:2},{Answer:[{type:5}]}]) assert.throws(()=>read(bad))
+test('joined TXT strings, multiple includes and unrelated records',async ()=>{
+  const [spf,dmarc] = await mock(['other','"v=spf1 include:a.example.com " "include:b.example.com -all"'],['other'])
+  assert.equal(spf.status,'Record observed')
+  assert.equal(spf.evidence,'v=spf1 include:a.example.com include:b.example.com -all')
+  assert.match(dmarc.evidence,/TXT records returned/)
+})
+test('leading whitespace remains visible and triggers specific SPF guidance',async ()=>{
+  const raw = '  v=spf1 -all'
+  const [spf] = await mock([raw],[])
+  assert.equal(spf.evidence,raw)
+  assert.equal(spf.status,'Review syntax')
+  assert.match(spf.meaning,/leading whitespace/i)
+})
+test('reserved invalid suffix is rejected',()=>{
+  assert.equal(normalize('Company.INVALID.'),null)
+})
+test('distinct duplicate policies are reported independently',async ()=>{
+  for (const f of await mock(['v=spf1 -all','v=spf1 +all'],['v=DMARC1; p=none','v=DMARC1; p=reject']))
+    assert.equal(f.status,'Multiple records')
+})
+test('incomplete SPF terms and malformed DMARC policies',async ()=>{
+  for (const term of ['include:','redirect=']) assert.equal((await mock(['v=spf1 '+term],[]))[0].status,'Review syntax')
+  for (const tags of ['rua=mailto:it@example.com','p=none; pct=101','p=none; broken'])
+    assert.equal((await mock([],['v=DMARC1; '+tags]))[1].status,'Review syntax')
+})
+test('NOERROR with SOA and omitted Answer gives policy-specific guidance',async ()=>{
+  const [spf,dmarc] = await mock([],[])
+  for (const f of [spf,dmarc]) {
+    assert.equal(f.status,'No direct record')
+    assert.match(f.evidence,/NOERROR\/NODATA/)
+  }
+  assert.match(spf.action,/exact domain/)
+  assert.doesNotMatch(spf.action,/parent|organizational/)
+  assert.match(dmarc.action,/organizational-domain/)
+})
+test('NXDOMAIN at the submitted name calls for a DNS check',async ()=>{
+  const [spf] = await check(domain,name=>response(name,{Status:3,Authority:authority}))
+  assert.equal(spf.status,'Name not found')
+  assert.match(spf.evidence,/NXDOMAIN/)
+  assert.doesNotMatch(spf.action,/publish/)
+})
+test('NXDOMAIN for _dmarc is scoped to that name',async ()=>{
+  const [spf,dmarc] = await check(domain,name=>name === domain ? answer(name,['v=spf1 -all']) : response(name,{Status:3,Authority:authority}))
+  assert.equal(spf.status,'Record observed')
+  assert.equal(dmarc.status,'No direct record')
+  assert.equal(dmarc.evidence,'NXDOMAIN for _dmarc.example.com.')
+  assert.match(dmarc.meaning,/may still apply/)
+})
+
+for (const [label,fields] of Object.entries({
+  SERVFAIL:{Status:2}, REFUSED:{Status:5}, truncated:{TC:true,Authority:authority},
+  'no negative evidence':{}, 'NXDOMAIN without SOA':{Status:3},
+  'invalid SOA':{Authority:[{...authority[0],data:'broken'}]},
+  'ambiguous authority':{Authority:[...authority,{}]},
+  'malformed TXT quoting':{Answer:[{type:16,name:domain,data:'broken"'}]},
+  'unrelated SOA':{Authority:[{...authority[0],name:'other.org.'}]},
+  'missing question':{Question:undefined}, 'wrong question':{Question:[{name:'other.org',type:16}]},
+  'invalid answer shape':{Answer:{}}, 'unexpected alias':{Answer:[{type:5}]},
+  'non-string TXT':{Answer:[{type:16,name:domain,data:7}]},
+  'contradictory NXDOMAIN':{Status:3,Authority:authority,Answer:[{name:domain,type:16,data:'other'}]}
+})) test(label+' remains unknown',async ()=>{
+  for (const f of await check(domain,name=>response(name,fields))) assert.equal(f.status,'Unknown')
+})
+test('malformed JSON and simultaneous timeouts remain unknown',async ()=>{
+  for (const resolve of [name=>parse('{',name),name=>lookup(name,()=>Object.assign(new EventEmitter(),{destroy(){}}),5)])
+    for (const f of await check(domain,resolve)) assert.equal(f.status,'Unknown')
 })
 test('timeout destroys transport and preserves independent finding', async ()=>{
   let closed = false
   const get = () => Object.assign(new EventEmitter(),{destroy(){closed=true}})
-  const [a,b] = await check(domain,name=> name === domain ? lookup(name,get,5) : [])
+  const [a,b] = await check(domain,name=> name === domain ? lookup(name,get,5) : answer(name,[]))
   assert.ok(closed)
   assert.match(a.evidence,/timed out/)
   assert.equal(a.status,'Unknown')
   assert.equal(b.status,'No direct record')
 })
-test('redirect and oversized DNS responses rejected', async ()=>{
-  for(const statusCode of [302,200]) {
+test('redirect, HTTP errors and oversized DNS responses rejected', async ()=>{
+  for(const statusCode of [302,429,500,200]) {
     await assert.rejects(lookup(domain,(url,opts,callback)=>{
       assert.equal(url.origin,'https://dns.google')
       const req = new EventEmitter()
@@ -61,7 +129,7 @@ test('redirect and oversized DNS responses rejected', async ()=>{
 })
 test('local startup, static assets, input controls and rate limit',async t=>{
   const names = []
-  const server = createServer(async name=>{ names.push(name); return [] })
+  const server = createServer(async name=>{ names.push(name); return answer(name,[]) })
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   t.after(()=>server.close())
   const base = 'http://127.0.0.1:'+server.address().port
