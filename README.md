@@ -1,23 +1,64 @@
 # Cyden
-Free, independent cybersecurity visibility for small businesses working with outsourced IT. Share findings with your provider. No result establishes security or compliance.
 
-## Local use
-With Node.js 26 (tested on 26.15.0), run `node --test`, then `node server.mjs`. Open http://127.0.0.1:3000 and stop with Ctrl+C. No install or build required. Tests use mocked DNS and local HTTP. Submitting sends the domain and _dmarc name to Google Public DNS over HTTPS. The resolver can observe and retain requests. Passive public SPF and DMARC lookups require no ownership confirmation. Future intrusive or internal assessments require explicit authorization.
+**Email security visibility for small businesses** · Local build · Target release **v0.1.0 Public Preview**
 
-## Design
-Static browser assets call POST /api/check with `{"domain":"example.com"}`. server.mjs serves an explicit file list and enforces request controls. dns.mjs retrieves TXT answers from a fixed HTTPS origin. assess.mjs normalizes ASCII names and interprets evidence without I/O. One Node process avoids a Python bridge, database, build chain and runtime AI. A free Node web host with outbound HTTPS could run this design after the safeguards in THREAT-MODEL.md.
+Cyden helps business owners and their IT providers inspect public email authentication policies. Enter a domain to see the published evidence, what it means, when it was checked and what to ask IT next. No inbox access, account or questionnaire is required.
 
-## Reading DNS evidence
-Cyden checks the submitted name for SPF and _dmarc beneath it for DMARC independently.
+## Run locally
 
-- A positive TXT answer shows only matching policy text. Unrelated TXT records are omitted. Leading SPF spaces remain visible and trigger a formatting warning.
-- NOERROR/NODATA means no TXT answer was returned. A positive TXT answer with no matching policy is reported separately in the evidence.
-- NXDOMAIN applies only to the queried name. For the submitted name, verify spelling and DNS. For _dmarc, the business domain may still exist and an organizational-domain policy may apply. SPF has no automatic parent fallback.
-- For either negative DNS result, Cyden requires exactly one authority record, a structurally checked SOA for the queried name or an enclosing zone. This conservative rule can leave legitimate replies with extra authority records or no SOA inconclusive.
-- Unknown means the lookup failed or the reply could not be interpreted reliably. Examples include timeouts, truncation, unsupported aliases, escaped TXT data and ambiguous negative answers. Retry before changing DNS.
+Use Node.js 26 (tested on 26.15.0). From the repository root, run the tests and start the server.
 
-## Before public use
-Keep this version on loopback. The ten-check rolling minute limit is shared by all callers in one process. Public hosting requires reviewed HTTPS and origin settings, fair abuse controls, and verification of hosting and resolver privacy practices. See THREAT-MODEL.md.
+```sh
+node --test
+node server.mjs
+```
 
-## Scope
-Enter a public ASCII domain without URL, port or email address. Internationalized names are deferred. Results describe one potentially cached resolver snapshot. Syntax checks are partial. No recursive SPF evaluation, sender verification, DKIM testing, DMARC inheritance or delivery simulation. See ROADMAP.md.
+Open [127.0.0.1:3000](http://127.0.0.1:3000), enter a public ASCII domain without a URL, port or email address and select **Check email policies**. Stop with Ctrl+C. No package installation, API key or build step is needed.
+
+Tests use synthetic DNS responses and loopback HTTP. Submitting the live form sends the domain and its `_dmarc` name to Google Public DNS over HTTPS. The resolver can observe and retain queries. Avoid private names.
+
+## Example findings
+
+**Synthetic demonstration for example.com.** These values illustrate the interface and do not describe live DNS.
+
+| Check | TXT evidence | Interpretation and next step |
+| --- | --- | --- |
+| SPF | `v=spf1 -all` | Every sender reaches a fail rule. Confirm that this exact domain should send no mail before relying on this policy. |
+| DMARC | `v=DMARC1; p=none` | The domain requests no enforcement for failing messages. Review legitimate senders and alignment before tightening policy. |
+
+<details>
+<summary>View the browser screenshot with synthetic findings</summary>
+
+![Cyden displaying SPF and DMARC findings for synthetic example.com records](docs/demo.png)
+
+</details>
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Browser · app.js"] -->|POST /api/check| API["Loopback API · server.mjs"]
+    API --> Check["Policy checks · assess.mjs"]
+    Check -->|Two independent TXT lookups| DNS["Collector · dns.mjs"]
+    DNS <-->|HTTPS| Resolver["Google Public DNS"]
+    DNS -->|Evidence or failure| Check
+    Check -->|Findings| API
+    API -->|JSON| UI
+```
+
+The Node.js server serves an explicit list of assets and validates domain input, Host and browser Origin. The collector uses a fixed resolver, rejects redirects and never connects to the submitted domain. Each lookup has a 4.5-second deadline and a 64 KiB response cap. The API accepts up to 1 KiB per request and limits the process to ten checks per rolling minute. The browser renders evidence as text under a restrictive content security policy.
+
+## How to read a result
+
+- **SPF** checks direct sender policy syntax and the first catch-all rule. Leading spaces remain visible and trigger a warning. SPF does not automatically inherit a parent policy.
+- **DMARC** reports the requested policy at the exact lookup name. An organizational-domain policy may still apply when the direct record is absent.
+- **DNS evidence** distinguishes unrelated TXT records, NOERROR/NODATA and NXDOMAIN. NXDOMAIN applies only to the queried name. Negative answers require a single structurally checked SOA record from a matching or enclosing zone.
+- **Unknown** covers failed, truncated, ambiguous or unsupported responses, including aliases and some escaped TXT values. Legitimate replies with missing or extra authority records can be inconclusive. Retry before changing DNS.
+
+Results reflect one potentially cached resolver snapshot. Syntax checks are partial. Cyden does not recursively evaluate SPF, discover inherited DMARC policy, test DKIM, authenticate DNSSEC or verify mail delivery. Findings establish neither security nor compliance.
+
+## Engineering and review
+
+The founder directs requirements, manually validates findings and approves releases. AI tools assist with code, tests, documentation and review. Assessment rules are deterministic and use no runtime AI, database or analytics.
+
+See [security reporting](SECURITY.md), [threat model](THREAT-MODEL.md), [roadmap](ROADMAP.md) and [changelog](CHANGELOG.md). The public preview has not launched. Licensing is deferred.

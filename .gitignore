@@ -10,3 +10,4 @@ coverage/
 *.p12
 .DS_Store
 Thumbs.db
+/PUBLICATION.md
