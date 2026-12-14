@@ -2,6 +2,8 @@
 
 ## Unreleased · target v0.1.0 Public Preview
 
+- Added optional Render Free hosting with HTTPS origin checks, per-IP limits and privacy disclosures. Local startup still uses loopback.
+
 - Added a local browser interface for independent SPF and DMARC checks, including evidence, timestamps, limitations and guidance for IT.
 - Distinguished unrelated TXT answers, NODATA, name-specific NXDOMAIN and inconclusive DNS responses.
 - Preserved leading SPF spaces and clarified how SPF and DMARC differ on parent policies.

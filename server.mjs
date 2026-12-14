@@ -1,4 +1,5 @@
 import http from 'node:http'
+import {isIP} from 'node:net'
 import {readFileSync} from 'node:fs'
 import {check, normalize} from './assess.mjs'
 import {lookup} from './dns.mjs'
@@ -7,8 +8,19 @@ const assets = new Map(['index.html','style.css','app.js'].map((file,i) => [
   i ? '/' + file : '/', [readFileSync(new URL(file, import.meta.url)), ['text/html','text/css','text/javascript'][i]]
 ]))
 
-export function createServer(resolve = lookup) {
-  const recent = []
+export function configuration(env) {
+  if (env.CYDEN_RENDER_FREE !== 'true') return {address:'127.0.0.1',port:3000}
+  const {RENDER_EXTERNAL_HOSTNAME:host, PORT:port} = env
+  if (env.RENDER !== 'true' || env.RENDER_SERVICE_TYPE !== 'web' ||
+      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com$/.test(host) ||
+      !/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) {
+    throw Error('Invalid Render Free web service configuration')
+  }
+  return {address:'0.0.0.0',port:Number(port),host}
+}
+
+export function createServer(resolve = lookup, publicHost) {
+  const recent = new Set()
   const server = http.createServer({maxHeaderSize:8192,requestTimeout:6000,headersTimeout:5000,connectionsCheckingInterval:1000}, async (req,res) => {
     const send = (code,body='',mime='text/plain') => {
       res.writeHead(code, {
@@ -18,10 +30,16 @@ export function createServer(resolve = lookup) {
       })
       res.end(body)
     }
-    const host = '127.0.0.1:' + req.socket.localPort
-    if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host)) return send(403)
+    const host = publicHost || '127.0.0.1:' + req.socket.localPort
+    const expected = (publicHost ? 'https://' : 'http://') + host
+    const origin = req.headers.origin
+    if (req.headersDistinct.host?.length !== 1 || req.headers.host !== host ||
+        (origin !== undefined && origin !== expected)) return send(403)
     if (req.method === 'GET' && assets.has(req.url)) return send(200,...assets.get(req.url))
     if (req.method !== 'POST' || req.url !== '/api/check') return send(404)
+    // Only Render Free's public edge may supply this address. TLS ends at Render.
+    const client = publicHost ? req.headers['cf-connecting-ip'] : undefined
+    if (publicHost && (origin !== expected || !isIP(client) || client.includes('%'))) return send(403)
     if (req.headers['content-type'] !== 'application/json') return send(415)
     if (!(Number(req.headers['content-length']) <= 1024)) return send(413)
     let data
@@ -32,10 +50,10 @@ export function createServer(resolve = lookup) {
     } catch { return send(400) }
     const domain = normalize(data?.domain)
     if (!domain) return send(400)
-    const now = performance.now()
-    while (recent.length && recent[0] <= now - 60000) recent.shift()
-    if (recent.length >= 10) return send(429)
-    recent.push(now)
+    if (recent.size >= 10 || (publicHost && [...recent].filter(entry => entry.client === client).length >= 3)) return send(429)
+    const entry = {client}
+    recent.add(entry)
+    setTimeout(() => recent.delete(entry),60000).unref()
     send(200,JSON.stringify({domain,findings:await check(domain,resolve)}),'application/json')
   })
   server.maxConnections = 32
@@ -43,4 +61,7 @@ export function createServer(resolve = lookup) {
   return server
 }
 
-if (import.meta.main) createServer().listen(3000,'127.0.0.1',() => console.log('Cyden running at http://127.0.0.1:3000'))
+if (import.meta.main) {
+  const {address,port,host} = configuration(process.env)
+  createServer(lookup,host).listen(port,address,() => console.log('Cyden listening on port ' + port))
+}

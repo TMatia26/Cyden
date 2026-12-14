@@ -12,4 +12,4 @@ Limit testing to your own local copy with mocked DNS. This project grants no per
 
 ## Data boundaries
 
-The application stores no assessment history and does not log queries. Browser state, the DNS resolver and future hosting infrastructure may retain data. Submit public domains only. Keep the server on loopback.
+The application stores no assessment history and does not log queries. Browser state, the DNS resolver and hosting infrastructure may retain data. Submit public domains only. Render processes requests, including submitted domains. In Render Free mode, Cyden holds client IP addresses in memory for one minute for rate limiting. Keep local copies on loopback. Use the [documented preview configuration](README.md#optional-render-free-preview) only on Render Free.

@@ -18,7 +18,7 @@
 <h2>Check your domain</h2>
 <label for="domain">Business domain</label>
 <input id="domain" name="domain" placeholder="example.com" maxlength="247" required autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="disclosure">
-<p id="disclosure">Cyden sends the domain to Google Public DNS to retrieve publicly available SPF and DMARC records.</p>
+<p id="disclosure">Cyden sends the domain and its _dmarc name to Google Public DNS to retrieve publicly available SPF and DMARC records. Use public domains only. Google may retain queries. On Render, the host processes requests and Cyden keeps IP addresses in memory for one minute to limit checks.</p>
 <button>Check email policies <span>→</span></button>
 <small>Cyden saves no results. No inbox access required.</small>
 <div id="message" role="status"></div>

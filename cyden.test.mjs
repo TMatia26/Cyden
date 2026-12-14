@@ -4,9 +4,53 @@ import {EventEmitter} from 'node:events'
 import {Readable} from 'node:stream'
 import {normalize,check} from './assess.mjs'
 import {parse,lookup} from './dns.mjs'
-import {createServer} from './server.mjs'
+import {request} from 'node:http'
+import {configuration,createServer} from './server.mjs'
 
 const domain = 'example.com'
+const host = 'cyden-test.onrender.com'
+const render = {CYDEN_RENDER_FREE:'true',RENDER:'true',RENDER_SERVICE_TYPE:'web',RENDER_EXTERNAL_HOSTNAME:host,PORT:'10000'}
+
+test('only explicit Render Free mode binds publicly with valid settings',()=>{
+  assert.deepEqual(configuration({...render,CYDEN_RENDER_FREE:undefined}),{address:'127.0.0.1',port:3000})
+  assert.deepEqual(configuration(render),{address:'0.0.0.0',port:10000,host})
+  for (const PORT of [undefined,'0','65536','3000foo','-1']) assert.throws(()=>configuration({...render,PORT}))
+  for (const RENDER_EXTERNAL_HOSTNAME of [undefined,'localhost',host+'.example.com','https://'+host,'*.onrender.com'])
+    assert.throws(()=>configuration({...render,RENDER_EXTERNAL_HOSTNAME}))
+  assert.throws(()=>configuration({...render,RENDER:'false'}))
+  assert.throws(()=>configuration({...render,RENDER_SERVICE_TYPE:'pserv'}))
+})
+
+test('public checks require exact HTTPS origin and edge IP, with independent and aggregate limits',async t=>{
+  let calls = 0
+  const server = createServer(async name=>{ calls++; return answer(name,[]) },host)
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(()=>server.close())
+  const ip = 'cf-connecting-ip'
+  const post = (changes={})=>new Promise((resolve,reject)=>{
+    const headers = {host,origin:'https://'+host,[ip]:'192.0.2.1','content-type':'application/json',...changes}
+    for (const key in headers) if (headers[key] === undefined) delete headers[key]
+    const req = request({hostname:'127.0.0.1',port:server.address().port,path:'/api/check',method:'POST',headers},res=>{
+      res.resume()
+      resolve(res.statusCode)
+    })
+    req.on('error',reject)
+    req.end(JSON.stringify({domain}))
+  })
+  for (const changes of [{host:'example.com','x-forwarded-host':host},{origin:undefined},
+    {origin:'http://'+host,'x-forwarded-proto':'https'},{origin:'https://example.com'},
+    {[ip]:undefined,'x-forwarded-for':'192.0.2.1'},{[ip]:'invalid'},{[ip]:'192.0.2.1, 192.0.2.2'}])
+    assert.equal(await post(changes),403)
+  assert.equal(calls,0)
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (let i=0;i<3;i++) assert.equal(await post(),200)
+  assert.equal(await post({'x-forwarded-for':'192.0.2.2'}),429)
+  for (let i=1;i<=7;i++) assert.equal(await post({[ip]:'2001:db8::'+i}),200)
+  assert.equal(await post({[ip]:'192.0.2.99'}),429)
+  assert.equal(calls,20)
+  t.mock.timers.tick(60000)
+  assert.equal(await post(),200)
+})
 const authority = [{name:domain+'.',type:6,TTL:300,data:'ns.example.com. hostmaster.example.com. 2026010100 7200 600 1209600 300'}]
 const packet = name => ({Status:0,TC:false,Question:[{name:name+'.',type:16}]})
 const response = (name,fields) => parse(JSON.stringify({...packet(name),...fields}),name)

@@ -17,6 +17,16 @@ Open [127.0.0.1:3000](http://127.0.0.1:3000), enter a public ASCII domain withou
 
 Tests use synthetic DNS responses and loopback HTTP. Submitting the live form sends the domain and its `_dmarc` name to Google Public DNS over HTTPS. The resolver can observe and retain queries. Avoid private names.
 
+## Optional Render Free preview
+
+Keep the default loopback configuration for local use. Render recommends [Free instances](https://render.com/docs/free) for previews only. Use a workspace without a payment method to avoid overage charges. Stop if payment is required. The workspace shares 750 free hours per month and bandwidth and build quotas. Exhaustion can suspend services or block builds. After 15 idle minutes, startup can take about a minute. Reload before retrying a timed-out check.
+
+After deployment approval, use **New → Web Service** with the approved repository and reviewed `main` revision. Choose Node, Free, one instance, auto-deploy off and the default TCP health check. Leave the root directory blank. Set build command `node --test`, start command `node server.mjs`, `NODE_VERSION=26.15.0` and `CYDEN_RENDER_FREE=true`. Leave [Render’s environment variables](https://render.com/docs/environment-variables) intact. Cyden binds to `0.0.0.0` on `PORT` and accepts only the assigned `RENDER_EXTERNAL_HOSTNAME`.
+
+Select **Deploy Web Service** only when ready for public access. Verify the revision, HTTP redirect, HTTPS page and a public example.com check before announcing. Confirm both DNS queries work and review platform log settings. Suspend the service if checks fail.
+
+Use only the default onrender.com address on Free. Render processes requests and may retain request metadata. Cyden keeps IP addresses in memory for one minute to enforce three checks per IP and ten total per rolling minute. Shared IPs share a quota. See the [threat model](THREAT-MODEL.md) before changing ingress or instance type.
+
 ## Example findings
 
 **Synthetic demonstration for example.com.** These values illustrate the interface and do not describe live DNS.
@@ -37,7 +47,7 @@ Tests use synthetic DNS responses and loopback HTTP. Submitting the live form se
 
 ```mermaid
 flowchart LR
-    UI["Browser · app.js"] -->|POST /api/check| API["Loopback API · server.mjs"]
+    UI["Browser · app.js"] -->|POST /api/check| API["Node API · server.mjs"]
     API --> Check["Policy checks · assess.mjs"]
     Check -->|Two independent TXT lookups| DNS["Collector · dns.mjs"]
     DNS <-->|HTTPS| Resolver["Google Public DNS"]
