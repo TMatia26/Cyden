@@ -20,6 +20,10 @@ export function configuration(env) {
 }
 
 export function createServer(resolve = lookup, publicHost) {
+  const publicHosts = new Set()
+  if (publicHost) publicHosts.add(publicHost)
+  // Only the production service owns this alias. Render redirects www upstream.
+  if (publicHost === 'cyden.onrender.com') publicHosts.add('cydensecurity.net')
   const recent = new Set()
   const server = http.createServer({maxHeaderSize:8192,requestTimeout:6000,headersTimeout:5000,connectionsCheckingInterval:1000}, async (req,res) => {
     const send = (code,body='',mime='text/plain') => {
@@ -30,11 +34,12 @@ export function createServer(resolve = lookup, publicHost) {
       })
       res.end(body)
     }
-    const host = publicHost || '127.0.0.1:' + req.socket.localPort
+    const host = req.headers.host
+    if (req.headersDistinct.host?.length !== 1) return send(403)
+    if (publicHost ? !publicHosts.has(host) : host !== '127.0.0.1:' + req.socket.localPort) return send(403)
     const expected = (publicHost ? 'https://' : 'http://') + host
     const origin = req.headers.origin
-    if (req.headersDistinct.host?.length !== 1 || req.headers.host !== host ||
-        (origin !== undefined && origin !== expected)) return send(403)
+    if (origin !== undefined && origin !== expected) return send(403)
     if (req.method === 'GET' && assets.has(req.url)) return send(200,...assets.get(req.url))
     if (req.method !== 'POST' || req.url !== '/api/check') return send(404)
     // Only Render Free's public edge may supply this address. TLS ends at Render.

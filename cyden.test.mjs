@@ -8,7 +8,8 @@ import {request} from 'node:http'
 import {configuration,createServer} from './server.mjs'
 
 const domain = 'example.com'
-const host = 'cyden-test.onrender.com'
+const host = 'cyden.onrender.com'
+const primary = {host:'cydensecurity.net',origin:'https://cydensecurity.net'}
 const render = {CYDEN_RENDER_FREE:'true',RENDER:'true',RENDER_SERVICE_TYPE:'web',RENDER_EXTERNAL_HOSTNAME:host,PORT:'10000'}
 
 test('only explicit Render Free mode binds publicly with valid settings',()=>{
@@ -21,7 +22,26 @@ test('only explicit Render Free mode binds publicly with valid settings',()=>{
   assert.throws(()=>configuration({...render,RENDER_SERVICE_TYPE:'pserv'}))
 })
 
-test('public checks require exact HTTPS origin and edge IP, with independent and aggregate limits',async t=>{
+test('only production serves the primary domain and www stays upstream',async t=>{
+  for (const assigned of [undefined,'cyden-test.onrender.com',host]) {
+    const server = createServer(assert.fail,assigned)
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+    t.after(()=>server.close())
+    const get = name=>new Promise((resolve,reject)=>{
+      const req = request({hostname:'127.0.0.1',port:server.address().port,headers:{host:name}},res=>{
+        res.resume()
+        resolve(res.statusCode)
+      })
+      req.on('error',reject)
+      req.end()
+    })
+    if (assigned) assert.equal(await get(assigned),200)
+    assert.equal(await get(primary.host),assigned === host ? 200 : 403)
+    assert.equal(await get('www.'+primary.host),403)
+  }
+})
+
+test('public checks require matching HTTPS origin and edge IP, sharing quotas across hosts',async t=>{
   let calls = 0
   const server = createServer(async name=>{ calls++; return answer(name,[]) },host)
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
@@ -38,15 +58,21 @@ test('public checks require exact HTTPS origin and edge IP, with independent and
     req.end(JSON.stringify({domain}))
   })
   for (const changes of [{host:'example.com','x-forwarded-host':host},{origin:undefined},
+    {host:primary.host},{origin:primary.origin},{...primary,origin:undefined},
+    {...primary,[ip]:undefined},{...primary,origin:'http://'+primary.host},
+    {host:primary.host+':443',origin:primary.origin+':443'},
+    {host:primary.host+'.example.com',origin:primary.origin+'.example.com'},
     {origin:'http://'+host,'x-forwarded-proto':'https'},{origin:'https://example.com'},
     {[ip]:undefined,'x-forwarded-for':'192.0.2.1'},{[ip]:'invalid'},{[ip]:'192.0.2.1, 192.0.2.2'}])
     assert.equal(await post(changes),403)
   assert.equal(calls,0)
   t.mock.timers.enable({apis:['setTimeout']})
-  for (let i=0;i<3;i++) assert.equal(await post(),200)
+  assert.equal(await post(primary),200)
+  for (let i=0;i<2;i++) assert.equal(await post(),200)
+  assert.equal(await post(primary),429)
   assert.equal(await post({'x-forwarded-for':'192.0.2.2'}),429)
   for (let i=1;i<=7;i++) assert.equal(await post({[ip]:'2001:db8::'+i}),200)
-  assert.equal(await post({[ip]:'192.0.2.99'}),429)
+  assert.equal(await post({...primary,[ip]:'192.0.2.99'}),429)
   assert.equal(calls,20)
   t.mock.timers.tick(60000)
   assert.equal(await post(),200)

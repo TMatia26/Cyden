@@ -21,11 +21,13 @@ Tests use synthetic DNS responses and loopback HTTP. Submitting the live form se
 
 Keep the default loopback configuration for local use. Render recommends [Free instances](https://render.com/docs/free) for previews only. Use a workspace without a payment method to avoid overage charges. Stop if payment is required. The workspace shares 750 free hours per month and bandwidth and build quotas. Exhaustion can suspend services or block builds. After 15 idle minutes, startup can take about a minute. Reload before retrying a timed-out check.
 
-After deployment approval, use **New → Web Service** with the approved repository and reviewed `main` revision. Choose Node, Free, one instance, auto-deploy off and the default TCP health check. Leave the root directory blank. Set build command `node --test`, start command `node server.mjs`, `NODE_VERSION=26.15.0` and `CYDEN_RENDER_FREE=true`. Leave [Render’s environment variables](https://render.com/docs/environment-variables) intact. Cyden binds to `0.0.0.0` on `PORT` and accepts only the assigned `RENDER_EXTERNAL_HOSTNAME`.
+After deployment approval, use **New → Web Service** with the approved repository and reviewed `main` revision. Choose Node, Free, one instance, auto-deploy off and the default TCP health check. Leave the root directory blank. Set build command `node --test`, start command `node server.mjs`, `NODE_VERSION=26.15.0` and `CYDEN_RENDER_FREE=true`. Leave [Render’s environment variables](https://render.com/docs/environment-variables) intact. Cyden binds to `0.0.0.0` on `PORT` and accepts the assigned `RENDER_EXTERNAL_HOSTNAME`.
+
+For the existing service, keep `CYDEN_RENDER_FREE=true` and `NODE_VERSION=26.15.0`. No custom domain variable is needed. Leave `RENDER`, `RENDER_SERVICE_TYPE`, `PORT` and `RENDER_EXTERNAL_HOSTNAME` provider-managed. Only `RENDER_EXTERNAL_HOSTNAME=cyden.onrender.com` enables https://cydensecurity.net as the primary address. Keep https://cyden.onrender.com enabled for existing links. Leave Cloudflare DNS only and keep the www redirect to the apex in Render. The application rejects www if it reaches Node. After approval and deployment, verify both URLs independently and confirm the www redirect.
 
 Select **Deploy Web Service** only when ready for public access. Verify the revision, HTTP redirect, HTTPS page and a public example.com check before announcing. Confirm both DNS queries work and review platform log settings. Suspend the service if checks fail.
 
-Use only the default onrender.com address on Free. Render processes requests and may retain request metadata. Cyden keeps IP addresses in memory for one minute to enforce three checks per IP and ten total per rolling minute. Shared IPs share a quota. See the [threat model](THREAT-MODEL.md) before changing ingress or instance type.
+Both public addresses share the same rate limits. Render processes requests and may retain request metadata. Cyden keeps IP addresses in memory for one minute to enforce three checks per IP and ten total per rolling minute. Shared IPs share a quota. See the [threat model](THREAT-MODEL.md) before changing ingress or instance type.
 
 ## Example findings
 
