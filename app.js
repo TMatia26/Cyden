@@ -13,6 +13,7 @@ function add(parent,tag,text) {
 form.addEventListener('submit', async event => {
   event.preventDefault()
   results.replaceChildren()
+  message.classList.remove('error')
   button.disabled = true
   message.textContent = 'Checking public DNS records…'
   try {
@@ -22,6 +23,7 @@ form.addEventListener('submit', async event => {
       signal:AbortSignal.timeout(9000)
     })
     if (!response.ok) {
+      message.classList.add('error')
       message.textContent = response.status === 429 ? 'Check limit reached. Try again in one minute.' :
         response.status === 400 ? 'Enter a public ASCII domain such as example.com, without a URL or port.' : 'Check unavailable. Please retry.'
       return
@@ -40,6 +42,9 @@ form.addEventListener('submit', async event => {
     }
     message.textContent = 'Lookup finished. Review both findings below.'
     results.focus()
-  } catch { message.textContent = 'Could not complete the check. Please retry.' }
+  } catch {
+    message.classList.add('error')
+    message.textContent = 'Could not complete the check. Please retry.'
+  }
   finally { button.disabled = false }
 })

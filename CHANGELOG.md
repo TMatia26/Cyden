@@ -2,6 +2,7 @@
 
 ## Unreleased · target v0.1.0 Public Preview
 
+- Applied the Professional layout to the live lookup, with responsive findings and expandable privacy and scope information.
 - Added optional Render Free hosting with HTTPS origin checks, per-IP limits and privacy disclosures. Local startup still uses loopback.
 
 - Added a local browser interface for independent SPF and DMARC checks, including evidence, timestamps, limitations and guidance for IT.
